@@ -1,0 +1,62 @@
+name: Build Avvari Silks APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Create Expo App & Build APK
+        env:
+          CI: true
+        run: |
+          npx --yes create-expo-app@latest AvvariSilksApp --template blank-typescript
+          cp App.tsx AvvariSilksApp/App.tsx
+          cd AvvariSilksApp
+          npx expo install @react-native-async-storage/async-storage
+          node -e '
+            const fs = require("fs");
+            const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            j.expo.name = "Avvari Silks";
+            j.expo.slug = "avvari-silks-app";
+            j.expo.android = { ...(j.expo.android || {}), package: "com.avvarisilks.app" };
+            fs.writeFileSync("app.json", JSON.stringify(j, null, 2));
+          '
+          npx expo prebuild -p android --non-interactive
+          sed -i '/enableMinifyInReleaseBuilds/d' android/gradle.properties
+          sed -i '/enableShrinkResourcesInReleaseBuilds/d' android/gradle.properties
+          echo "android.enableMinifyInReleaseBuilds=false" >> android/gradle.properties
+          echo "android.enableShrinkResourcesInReleaseBuilds=false" >> android/gradle.properties
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleRelease
+
+      - name: Prepare APK file
+        run: cp AvvariSilksApp/android/app/build/outputs/apk/release/app-release.apk AvvariSilks.apk
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Avvari Silks v1.0.${{ github.run_number }}
+          files: AvvariSilks.apk
